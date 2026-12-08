@@ -1,0 +1,18 @@
+{
+  "name": "EcoRelance",
+  "short_name": "EcoRelance",
+  "description": "Application professionnelle de suivi et relance de factures impayées",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f766e",
+  "theme_color": "#0f766e",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
