@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f766e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>EcoRelance</title>
+  <link rel="manifest" href="manifest.json" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+    .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 16px); }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- ÉCRAN DE CONNEXION / INSCRIPTION -->
+  <div id="auth-screen" class="hidden min-h-screen flex flex-col justify-center px-6 bg-gradient-to-b from-teal-800 to-teal-950 text-white">
+    <div class="max-w-md w-full mx-auto bg-white text-slate-900 rounded-3xl p-7 shadow-2xl">
+      <div class="flex items-center justify-center w-14 h-14 rounded-2xl bg-teal-600 text-white font-bold text-2xl mx-auto mb-4 shadow-md">
+        ER
+      </div>
+      <h1 class="text-2xl font-extrabold text-center text-slate-900">EcoRelance</h1>
+      <p class="text-sm text-slate-500 text-center mt-1 mb-6">Gestion et relance de factures impayées</p>
+
+      <div id="auth-error" class="hidden mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium"></div>
+      <div id="auth-success" class="hidden mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium"></div>
+
+      <form id="auth-form" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Adresse e-mail</label>
+          <input type="email" id="auth-email" required placeholder="contact@entreprise.fr"
+            class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-600 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Mot de passe</label>
+          <input type="password" id="auth-password" required minlength="6" placeholder="••••••••"
+            class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-600 text-sm" />
+        </div>
+        <button type="submit" id="auth-submit-btn"
+          class="w-full py-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold text-sm shadow-lg transition">
+          Se connecter
+        </button>
+      </form>
+
+      <div class="mt-5 text-center">
+        <button id="toggle-auth-mode" class="text-xs font-semibold text-teal-700 hover:underline">
+          Pas encore de compte ? Créer un espace gratuit
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- APPLICATION PRINCIPALE -->
+  <div id="app-screen" class="hidden flex-1 flex flex-col max-w-lg w-full mx-auto bg-slate-50 pb-24">
+    
+    <!-- EN-TÊTE -->
+    <header class="bg-teal-800 text-white px-5 pt-6 pb-8 rounded-b-3xl shadow-md">
+      <div class="flex items-center justify-between">
+        <div>
+          <span class="text-xs uppercase tracking-wider text-teal-200 font-semibold">Tableau de bord</span>
+          <h1 class="text-2xl font-extrabold tracking-tight">EcoRelance</h1>
+        </div>
+        <button onclick="openModal()" class="bg-white text-teal-800 font-bold text-xs px-4 py-2.5 rounded-full shadow hover:bg-teal-50 transition flex items-center gap-1.5">
+          <span class="text-base leading-none">+</span> Nouveau dossier
+        </button>
+      </div>
+
+      <!-- COMPTEURS -->
+      <div class="grid grid-cols-2 gap-3 mt-5">
+        <div class="bg-teal-900/60 border border-teal-600/40 rounded-2xl p-3.5">
+          <p class="text-xs text-teal-200 font-medium">En cours à recouvrer</p>
+          <p id="stat-encours" class="text-xl font-extrabold text-amber-300 mt-1">0,00 €</p>
+        </div>
+        <div class="bg-teal-900/60 border border-teal-600/40 rounded-2xl p-3.5">
+          <p class="text-xs text-teal-200 font-medium">Total recouvré</p>
+          <p id="stat-recouvre" class="text-xl font-extrabold text-emerald-300 mt-1">0,00 €</p>
+        </div>
+      </div>
+    </header>
+
+    <!-- ONGLET 1 : ACCUEIL (DOSSIERS) -->
+    <main id="tab-accueil" class="px-4 -mt-4 space-y-4">
+      <!-- BARRE DE RECHERCHE & FILTRE -->
+      <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-100 flex gap-2">
+        <input type="text" id="search-input" oninput="renderApp()" placeholder="Rechercher un client..."
+          class="flex-1 text-sm px-3 py-2 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-600" />
+        <select id="filter-statut" onchange="renderApp()"
+          class="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-slate-700 focus:outline-none">
+          <option value="TOUS">Tous</option>
+          <option value="En attente">En attente</option>
+          <option value="Relancé">Relancé</option>
+          <option value="Payé">Payé</option>
+        </select>
+      </div>
+
+      <!-- LISTE DES DOSSIERS -->
+      <div id="dossiers-list" class="space-y-3"></div>
+    </main>
+
+    <!-- ONGLET 2 : CLIENTS -->
+    <main id="tab-clients" class="hidden px-4 pt-5 space-y-3">
+      <h2 class="text-lg font-bold text-slate-800 px-1">Répertoire Clients</h2>
+      <div id="clients-list" class="space-y-2.5"></div>
+    </main>
+
+    <!-- ONGLET 3 : RELANCES À FAIRE -->
+    <main id="tab-relances" class="hidden px-4 pt-5 space-y-3">
+      <h2 class="text-lg font-bold text-slate-800 px-1">Dossiers à relancer</h2>
+      <p class="text-xs text-slate-500 px-1">Factures en attente ou déjà relancées non soldées.</p>
+      <div id="relances-list" class="space-y-3"></div>
+    </main>
+
+    <!-- ONGLET 4 : PARAMÈTRES -->
+    <main id="tab-parametres" class="hidden px-4 pt-5 space-y-4">
+      <h2 class="text-lg font-bold text-slate-800 px-1">Paramètres du compte</h2>
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 space-y-3">
+        <div>
+          <p class="text-xs text-slate-400 uppercase font-semibold">Compte connecté</p>
+          <p id="user-email-display" class="text-sm font-bold text-slate-800 mt-0.5">-</p>
+        </div>
+        <hr class="border-slate-100" />
+        <div>
+          <p class="text-xs text-slate-400 uppercase font-semibold">Modèle d'e-mail de relance</p>
+          <textarea id="template-relance" rows="4"
+            class="w-full mt-1.5 p-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-600">Bonjour {client}, sauf erreur de notre part, votre facture d'un montant de {montant} € reste en attente de règlement. Merci de procéder au paiement dans les meilleurs délais. Cordialement.</textarea>
+          <button onclick="saveTemplate()" class="mt-2 px-4 py-2 bg-teal-700 text-white text-xs font-bold rounded-xl">
+            Enregistrer le modèle
+          </button>
+        </div>
+      </div>
+
+      <button onclick="logout()" class="w-full py-3.5 rounded-2xl bg-red-50 text-red-600 font-bold text-sm border border-red-200 hover:bg-red-100 transition">
+        Se déconnecter
+      </button>
+    </main>
+
+    <!-- BARRE DE NAVIGATION INFÉRIEURE -->
+    <nav class="fixed bottom-0 left-0 right-0 max-w-lg mx-auto bg-white border-t border-slate-200 px-2 py-2 flex justify-around items-center safe-bottom z-30">
+      <button onclick="switchTab('accueil')" id="nav-accueil" class="nav-btn flex flex-col items-center py-1 px-3 text-teal-700 font-bold">
+        <span class="text-lg">📊</span>
+        <span class="text-[11px] mt-0.5">Accueil</span>
+      </button>
+      <button onclick="switchTab('clients')" id="nav-clients" class="nav-btn flex flex-col items-center py-1 px-3 text-slate-400 font-medium">
+        <span class="text-lg">👥</span>
+        <span class="text-[11px] mt-0.5">Clients</span>
+      </button>
+      <button onclick="switchTab('relances')" id="nav-relances" class="nav-btn flex flex-col items-center py-1 px-3 text-slate-400 font-medium">
+        <span class="text-lg">🔔</span>
+        <span class="text-[11px] mt-0.5">Relances</span>
+      </button>
+      <button onclick="switchTab('parametres')" id="nav-parametres" class="nav-btn flex flex-col items-center py-1 px-3 text-slate-400 font-medium">
+        <span class="text-lg">⚙️</span>
+        <span class="text-[11px] mt-0.5">Paramètres</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODALE AJOUTER UN DOSSIER -->
+  <div id="modal-ajout" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-3xl p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-extrabold text-slate-900">Nouveau dossier impayé</h3>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2">✕</button>
+      </div>
+      <form id="add-dossier-form" class="space-y-3.5">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Nom du client *</label>
+          <input type="text" id="new-client" required placeholder="Ex: Entreprise Martin"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-teal-600 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">E-mail du client</label>
+          <input type="email" id="new-email" placeholder="facturation@client.fr"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-teal-600 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Montant TTC (€) *</label>
+          <input type="number" step="0.01" id="new-montant" required placeholder="450.00"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-teal-600 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Statut initial</label>
+          <select id="new-statut" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:ring-2 focus:ring-teal-600 focus:outline-none">
+            <option value="En attente">En attente</option>
+            <option value="Relancé">Relancé</option>
+            <option value="Payé">Payé</option>
+          </select>
+        </div>
+        <button type="submit" id="save-dossier-btn"
+          class="w-full py-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold text-sm shadow-md transition mt-2">
+          Enregistrer le dossier
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://plfxulzugttwbguwnztk.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_qLcW8UN7Qx6KP6v83tlY1A_46qlpTux';
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let currentUser = null;
+    let dossiers = [];
+    let isSignUp = false;
+
+    const authForm = document.getElementById('auth-form');
+    const toggleAuthBtn = document.getElementById('toggle-auth-mode');
+
+    toggleAuthBtn.addEventListener('click', () => {
+      isSignUp = !isSignUp;
+      document.getElementById('auth-submit-btn').textContent = isSignUp ? 'Créer mon compte' : 'Se connecter';
+      toggleAuthBtn.textContent = isSignUp ? 'Déjà un compte ? Se connecter' : 'Pas encore de compte ? Créer un espace gratuit';
+      document.getElementById('auth-error').classList.add('hidden');
+      document.getElementById('auth-success').classList.add('hidden');
+    });
+
+    authForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-password').value;
+      const errBox = document.getElementById('auth-error');
+      const okBox = document.getElementById('auth-success');
+      errBox.classList.add('hidden');
+      okBox.classList.add('hidden');
+
+      if (isSignUp) {
+        const { data, error } = await supabaseClient.auth.signUp({ email, password });
+        if (error) {
+          errBox.textContent = error.message;
+          errBox.classList.remove('hidden');
+        } else {
+          okBox.textContent = 'Compte créé ! Vérifiez vos e-mails si une confirmation est demandée, ou connectez-vous.';
+          okBox.classList.remove('hidden');
+        }
+      } else {
+        const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+        if (error) {
+          errBox.textContent = 'Identifiants incorrects ou compte non confirmé.';
+          errBox.classList.remove('hidden');
+        }
+      }
+    });
+
+    supabaseClient.auth.onAuthStateChange((event, session) => {
+      if (session?.user) {
+        currentUser = session.user;
+        document.getElementById('auth-screen').classList.add('hidden');
+        document.getElementById('app-screen').classList.remove('hidden');
+        document.getElementById('user-email-display').textContent = currentUser.email;
+        loadTemplate();
+        fetchDossiers();
+      } else {
+        currentUser = null;
+        document.getElementById('app-screen').classList.add('hidden');
+        document.getElementById('auth-screen').classList.remove('hidden');
+      }
+    });
+
+    async function logout() {
+      await supabaseClient.auth.signOut();
+    }
+
+    async function fetchDossiers() {
+      const { data, error } = await supabaseClient
+        .from('dossiers')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (!error && data) {
+        dossiers = data;
+        renderApp();
+      }
+    }
+
+    document.getElementById('add-dossier-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('save-dossier-btn');
+      btn.disabled = true;
+      btn.textContent = 'Enregistrement...';
+
+      const client = document.getElementById('new-client').value.trim();
+      const email = document.getElementById('new-email').value.trim();
+      const montant = parseFloat(document.getElementById('new-montant').value);
+      const statut = document.getElementById('new-statut').value;
+
+      const { error } = await supabaseClient.from('dossiers').insert([{
+        user_id: currentUser.id,
+        client,
+        email,
+        montant,
+        statut,
+        date_relance: statut === 'Relancé' ? new Date().toISOString() : null
+      }]);
+
+      btn.disabled = false;
+      btn.textContent = 'Enregistrer le dossier';
+
+      if (!error) {
+        document.getElementById('add-dossier-form').reset();
+        closeModal();
+        fetchDossiers();
+      } else {
+        alert('Erreur lors de l’enregistrement : ' + error.message);
+      }
+    });
+
+    async function relancerDossier(id) {
+      const d = dossiers.find(item => item.id === id);
+      if (!d) return;
+
+      await supabaseClient
+        .from('dossiers')
+        .update({ statut: 'Relancé', date_relance: new Date().toISOString() })
+        .eq('id', id);
+
+      fetchDossiers();
+
+      if (d.email) {
+        const tpl = document.getElementById('template-relance').value;
+        const body = tpl.replace('{client}', d.client).replace('{montant}', Number(d.montant).toFixed(2));
+        window.location.href = `mailto:${encodeURIComponent(d.email)}?subject=${encodeURIComponent('Relance facture en attente - ' + d.client)}&body=${encodeURIComponent(body)}`;
+      }
+    }
+
+    async function marquerPaye(id) {
+      await supabaseClient
+        .from('dossiers')
+        .update({ statut: 'Payé' })
+        .eq('id', id);
+      fetchDossiers();
+    }
+
+    async function supprimerDossier(id) {
+      if (!confirm('Supprimer définitivement ce dossier ?')) return;
+      await supabaseClient.from('dossiers').delete().eq('id', id);
+      fetchDossiers();
+    }
+
+    function getBadgeStyle(statut) {
+      if (statut === 'Payé') return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+      if (statut === 'Relancé') return 'bg-amber-100 text-amber-800 border-amber-200';
+      return 'bg-rose-100 text-rose-800 border-rose-200';
+    }
+
+    function formatEuro(val) {
+      return Number(val || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+    }
+
+    function renderApp() {
+      const search = document.getElementById('search-input').value.toLowerCase();
+      const filter = document.getElementById('filter-statut').value;
+
+      let enCours = 0;
+      let recouvre = 0;
+      dossiers.forEach(d => {
+        if (d.statut === 'Payé') recouvre += Number(d.montant);
+        else enCours += Number(d.montant);
+      });
+      document.getElementById('stat-encours').textContent = formatEuro(enCours);
+      document.getElementById('stat-recouvre').textContent = formatEuro(recouvre);
+
+      const filtered = dossiers.filter(d => {
+        const matchText = d.client.toLowerCase().includes(search) || (d.email && d.email.toLowerCase().includes(search));
+        const matchStatut = filter === 'TOUS' || d.statut === filter;
+        return matchText && matchStatut;
+      });
+
+      const listEl = document.getElementById('dossiers-list');
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="bg-white rounded-2xl p-8 text-center border border-slate-100 text-slate-400 text-sm">Aucun dossier trouvé. Appuyez sur <b>+ Nouveau dossier</b> pour commencer.</div>`;
+      } else {
+        listEl.innerHTML = filtered.map(d => renderCard(d)).join('');
+      }
+
+      const aRelancer = dossiers.filter(d => d.statut !== 'Payé');
+      document.getElementById('relances-list').innerHTML = aRelancer.length
+        ? aRelancer.map(d => renderCard(d)).join('')
+        : `<div class="bg-white rounded-2xl p-6 text-center text-slate-400 text-sm">Toutes vos factures sont réglées !</div>`;
+
+      const clientsMap = {};
+      dossiers.forEach(d => {
+        if (!clientsMap[d.client]) clientsMap[d.client] = { email: d.email || 'Aucun e-mail', total: 0, count: 0 };
+        clientsMap[d.client].total += Number(d.montant);
+        clientsMap[d.client].count += 1;
+      });
+      const clientNames = Object.keys(clientsMap);
+      document.getElementById('clients-list').innerHTML = clientNames.length
+        ? clientNames.map(name => `
+          <div class="bg-white rounded-2xl p-4 shadow-xs border border-slate-100 flex items-center justify-between">
+            <div>
+              <p class="font-bold text-slate-800 text-sm">${name}</p>
+              <p class="text-xs text-slate-400">${clientsMap[name].email} • ${clientsMap[name].count} dossier(s)</p>
+            </div>
+            <span class="font-extrabold text-sm text-teal-800">${formatEuro(clientsMap[name].total)}</span>
+          </div>
+        `).join('')
+        : `<div class="bg-white rounded-2xl p-6 text-center text-slate-400 text-sm">Aucun client enregistré.</div>`;
+    }
+
+    function renderCard(d) {
+      const dateStr = d.date_relance ? new Date(d.date_relance).toLocaleDateString('fr-FR') : null;
+      return `
+        <div class="bg-white rounded-2xl p-4 shadow-xs border border-slate-100 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h3 class="font-bold text-slate-900 text-base">${d.client}</h3>
+              <p class="text-xs text-slate-400">${d.email || 'E-mail non renseigné'}</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full text-[11px] font-bold border ${getBadgeStyle(d.statut)}">
+              ${d.statut}
+            </span>
+          </div>
+          <div class="flex items-center justify-between pt-1">
+            <div>
+              <span class="text-lg font-extrabold text-slate-900">${formatEuro(d.montant)}</span>
+              ${dateStr ? `<span class="block text-[11px] text-amber-700">Relancé le ${dateStr}</span>` : ''}
+            </div>
+            <div class="flex items-center gap-1.5">
+              ${d.statut !== 'Payé' ? `
+                <button onclick="relancerDossier('${d.id}')" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs">
+                  Relancer
+                </button>
+                <button onclick="marquerPaye('${d.id}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">
+                  Payé
+                </button>
+              ` : ''}
+              <button onclick="supprimerDossier('${d.id}')" class="p-1.5 text-slate-300 hover:text-red-500 text-sm" title="Supprimer">🗑️</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function switchTab(tab) {
+      ['accueil', 'clients', 'relances', 'parametres'].forEach(t => {
+        document.getElementById('tab-' + t).classList.add('hidden');
+        const btn = document.getElementById('nav-' + t);
+        btn.classList.remove('text-teal-700', 'font-bold');
+        btn.classList.add('text-slate-400', 'font-medium');
+      });
+      document.getElementById('tab-' + tab).classList.remove('hidden');
+      const activeBtn = document.getElementById('nav-' + tab);
+      activeBtn.classList.remove('text-slate-400', 'font-medium');
+      activeBtn.classList.add('text-teal-700', 'font-bold');
+    }
+
+    function openModal() { document.getElementById('modal-ajout').classList.remove('hidden'); }
+    function closeModal() { document.getElementById('modal-ajout').classList.add('hidden'); }
+
+    function saveTemplate() {
+      localStorage.setItem('ecorelance_tpl', document.getElementById('template-relance').value);
+      alert('Modèle de relance enregistré !');
+    }
+    function loadTemplate() {
+      const saved = localStorage.getItem('ecorelance_tpl');
+      if (saved) document.getElementById('template-relance').value = saved;
+    }
+  </script>
+</body>
+</html>
